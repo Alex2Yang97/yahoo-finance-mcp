@@ -26,6 +26,18 @@ class HolderType(str, Enum):
     insider_roster_holders = "insider_roster_holders"
 
 
+# The period/interval values yfinance accepts, as documented in the
+# get_historical_stock_prices tool description. Anything else makes
+# yfinance return an empty frame, which the tool would report as "[]"
+# -- indistinguishable from a valid ticker with no data -- so invalid
+# values are rejected up front with the valid options listed.
+VALID_PERIODS = ("1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max")
+VALID_INTERVALS = (
+    "1m", "2m", "5m", "15m", "30m", "60m", "90m",
+    "1h", "1d", "5d", "1wk", "1mo", "3mo",
+)
+
+
 class RecommendationType(str, Enum):
     recommendations = "recommendations"
     upgrades_downgrades = "upgrades_downgrades"
@@ -114,6 +126,16 @@ async def get_historical_stock_prices(
             Intraday data cannot extend last 60 days
             Default is "1d"
     """
+    if period not in VALID_PERIODS:
+        return (
+            f"Error: invalid period {period!r}. "
+            f"Valid periods are: {', '.join(VALID_PERIODS)}."
+        )
+    if interval not in VALID_INTERVALS:
+        return (
+            f"Error: invalid interval {interval!r}. "
+            f"Valid intervals are: {', '.join(VALID_INTERVALS)}."
+        )
     try:
         company = yf.Ticker(normalize_ticker(ticker))
         # Get the historical data directly (isin check is slow and unreliable)
@@ -296,7 +318,9 @@ async def get_holder_info(ticker: str, holder_type: str) -> str:
         if holder_type == HolderType.major_holders:
             return company.major_holders.reset_index(names="metric").to_json(orient="records")
         elif holder_type == HolderType.institutional_holders:
-            return company.institutional_holders.to_json(orient="records")
+            return company.institutional_holders.to_json(
+                orient="records", date_format="iso"
+            )
         elif holder_type == HolderType.mutualfund_holders:
             return company.mutualfund_holders.to_json(orient="records", date_format="iso")
         elif holder_type == HolderType.insider_transactions:
@@ -517,6 +541,11 @@ Args:
 )
 async def get_recommendations(ticker: str, recommendation_type: str, months_back: int = 12) -> str:
     """Get recommendations or upgrades/downgrades for a given ticker symbol"""
+    if months_back <= 0:
+        return (
+            f"Error: months_back must be a positive number of months, "
+            f"got {months_back}."
+        )
     try:
         company = yf.Ticker(normalize_ticker(ticker))
         # Get recommendations directly (isin check is slow and unreliable)
